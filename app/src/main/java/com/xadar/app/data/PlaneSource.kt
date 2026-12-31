@@ -8,9 +8,9 @@ import kotlin.math.ceil
 
 /** Live ADS-B aircraft from adsb.fi, with adsb.lol as backup. Neither needs a key. */
 class PlaneSource {
-    suspend fun fetch(lat: Double, lon: Double): List<Target> {
+    suspend fun fetch(lat: Double, lon: Double, range: Double = Kind.PLANE.maxDistance): List<Target> {
         // The service counts in nautical miles. The extra kilometre covers the rounded position.
-        val reach = ceil((Kind.PLANE.maxDistance + 1_000) / 1_852).toInt()
+        val reach = ceil((range + 1_000) / 1_852).toInt()
         val la = coordinate(lat)
         val lo = coordinate(lon)
         val body = try {
