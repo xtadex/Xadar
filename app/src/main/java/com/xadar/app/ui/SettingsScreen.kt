@@ -66,7 +66,7 @@ private val Small = TextStyle(fontSize = 12.sp, color = Tima.text, lineHeight = 
 private val Number = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Tima.ink, fontFeatureSettings = "tnum")
 
 @Composable
-fun SettingsScreen(store: SettingsStore, onClose: () -> Unit) = TimaTheme {
+fun SettingsScreen(store: SettingsStore, onAlign: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit) = TimaTheme {
     BackHandler(onBack = onClose)
     val s by store.state.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = Tima.stage) {
@@ -120,10 +120,14 @@ fun SettingsScreen(store: SettingsStore, onClose: () -> Unit) = TimaTheme {
                         ToggleRow("Constellation names", null, s.constellationNames) { on -> store.update { it.copy(constellationNames = on) } }
                         ToggleRow("Star names", "Only the brightest", s.starNames) { on -> store.update { it.copy(starNames = on) } }
                     }
+                    Card("Compass") {
+                        ActionRow("Align compass", "Markers off to one side? Drag them into place", onAlign)
+                    }
                     Card("Units") {
                         Segments(listOf("Kilometres", "Miles and feet"), s.units.ordinal) { i -> store.update { it.copy(units = Units.entries[i]) } }
                     }
                     Card("Updates") { UpdateSettings() }
+                    Card("Xadar") { ActionRow("About", "How it works and where the data comes from", onAbout) }
                     Text(
                         "Stars: HYG database by David Nash (CC BY-SA 4.0). Constellation lines: Stellarium (CC BY-SA). Both were cut down for this app.",
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = Small,
@@ -236,24 +240,4 @@ private fun RoundButton(icon: Int, name: String, onClick: () -> Unit) {
         Modifier.size(48.dp).clip(CircleShape).background(Tima.tray).clickable(role = Role.Button, onClick = onClick),
         Alignment.Center,
     ) { Icon(painterResource(icon), name, Modifier.size(22.dp), tint = Tima.ink) }
-}
-
-/** The two new controls of the camera screen: stars on or off, and settings. */
-@Composable
-fun SkyControls(sky: Boolean, onSky: (Boolean) -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.clip(CircleShape).background(Tima.tray), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.clip(CircleShape).toggleable(sky, role = Role.Switch, onValueChange = onSky)
-                .height(48.dp).padding(start = 16.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(painterResource(R.drawable.ic_stars), null, Modifier.size(18.dp), tint = if (sky) Tima.accentText else Tima.text)
-            Text(if (sky) "Stars" else "Stars off", style = Label, color = if (sky) Tima.ink else Tima.text)
-        }
-        LayoutBox(Modifier.size(1.dp, 20.dp).background(Tima.track))
-        LayoutBox(
-            Modifier.size(52.dp, 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onSettings), Alignment.Center,
-        ) { Icon(painterResource(R.drawable.ic_settings), "Settings", Modifier.size(20.dp), tint = Tima.ink) }
-    }
 }

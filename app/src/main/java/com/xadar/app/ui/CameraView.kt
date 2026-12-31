@@ -26,7 +26,11 @@ fun CameraView(onLens: (Lens) -> Unit, onError: () -> Unit, modifier: Modifier =
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember {
-        PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // A TextureView, because the default surface is out of reach for the blur behind the controls.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
     }
     AndroidView({ view }, modifier)
     LaunchedEffect(owner) {

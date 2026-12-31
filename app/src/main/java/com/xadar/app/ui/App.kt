@@ -15,8 +15,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box as LayoutBox
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -25,8 +23,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -48,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -55,7 +51,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -67,7 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xadar.app.ArViewModel
-import com.xadar.app.Feed
 import com.xadar.app.data.Kind
 import com.xadar.app.data.Visibility
 import com.xadar.app.geo.CameraPose
@@ -75,11 +69,8 @@ import com.xadar.app.geo.Geo
 import com.xadar.app.geo.Lens
 import com.xadar.app.geo.Vec3
 import com.xadar.app.update.UpdateBanner
-import kotlin.math.roundToInt
 
 private val Panel = Color(0xA60B1118)
-private val PlaneBlue = Color(OverlayPainter.BLUE)
-private val ShipRed = Color(OverlayPainter.RED)
 
 private val PERMISSIONS = arrayOf(
     Manifest.permission.CAMERA,
@@ -191,6 +182,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     val painter = remember(density) { OverlayPainter(density.density, density.fontScale) }
     val skyPainter = remember(density) { SkyPainter(density.density, density.fontScale) }
     val layout = remember { OverlayLayout() }
+    val behind = rememberGraphicsLayer()
     LaunchedEffect(painter) {
         while (true) {
             withFrameNanos { }
@@ -241,8 +233,6 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     }
 
     LayoutBox(Modifier.fillMaxSize().background(Color.Black)) {
-        CameraView(onLens = { lens = it }, onError = { cameraFailed = true }, Modifier.fillMaxSize())
-
         val drag = if (!aligning) Modifier else Modifier.pointerInput(Unit) {
             detectHorizontalDragGestures { change, dx ->
                 change.consume()
@@ -252,12 +242,15 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 vm.headingOffset.value = (next + 540) % 360 - 180
             }
         }
-        Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(drag)) {
-            val now = drawn
-            val sky = stars
-            drawIntoCanvas {
-                skyPainter.draw(it.nativeCanvas, sky, settings)
-                painter.draw(it.nativeCanvas, now)
+        LayoutBox(Modifier.fillMaxSize().blurSource(behind)) {
+            CameraView(onLens = { lens = it }, onError = { cameraFailed = true }, Modifier.fillMaxSize())
+            Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(drag)) {
+                val now = drawn
+                val sky = stars
+                drawIntoCanvas {
+                    skyPainter.draw(it.nativeCanvas, sky, settings)
+                    painter.draw(it.nativeCanvas, now)
+                }
             }
         }
 
@@ -305,8 +298,20 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 // Draws nothing unless there is a new version.
                 TimaTheme { UpdateBanner(Modifier.widthIn(max = 420.dp).padding(top = 8.dp)) }
             }
-            FlowRow(
-                Modifier.align(Alignment.BottomCenter).padding(8.dp)
+            ControlBar(
+                source = behind,
+                aligning = aligning,
+                offset = offset,
+                planes = planes, planeCount = scene.planesVisible,
+                ships = ships, shipCount = scene.shipsVisible,
+                stars = settings.sky,
+                onPlanes = { vm.toggle(Kind.PLANE) },
+                onShips = { vm.toggle(Kind.SHIP) },
+                onStars = { vm.settings.update { it.copy(sky = !it.sky) } },
+                onSettings = { showSettings = true },
+                onResetAlign = { vm.headingOffset.value = 0.0 },
+                onDoneAlign = { aligning = false },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
                     .onGloballyPositioned {
                         val h = it.size.height + 12 * density.density
                         if (h != bottomBar) {
@@ -314,47 +319,17 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                             bottomBar = h
                         }
                     },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (!aligning) {
-                    SkyControls(settings.sky, { on -> vm.settings.update { it.copy(sky = on) } }) { showSettings = true }
-                }
-                Row(
-                    Modifier.clip(RoundedCornerShape(24.dp)).background(Panel).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (aligning) {
-                        Text("Compass ${if (offset > 0) "+" else ""}${offset.roundToInt()}°", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
-                        TextButton({ vm.headingOffset.value = 0.0 }) { Text("Reset") }
-                        TextButton({ aligning = false }) { Text("Done") }
-                    } else {
-                        FeedToggle("Planes", scene.planesVisible, planes, PlaneBlue) { vm.toggle(Kind.PLANE) }
-                        FeedToggle("Ships", scene.shipsVisible, ships, ShipRed) { vm.toggle(Kind.SHIP) }
-                        TextButton({ aligning = true }) { Text("Align") }
-                        TextButton({ showInfo = true }) { Text("About") }
-                    }
-                }
-            }
+            )
         }
     }
-    if (showSettings) SettingsScreen(vm.settings) { showSettings = false }
-    if (showInfo) InfoDialog(vm) { showInfo = false }
-}
-
-@Composable
-private fun FeedToggle(name: String, count: Int, feed: Feed, color: Color, onToggle: () -> Unit) {
-    val shade by rememberUpdatedState(if (feed.on) Color.White else Color(0xFF8A96A1))
-    Row(
-        Modifier.clip(RoundedCornerShape(24.dp))
-            .toggleable(feed.on, role = Role.Switch) { onToggle() }
-            .height(48.dp).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LayoutBox(Modifier.size(10.dp).background(if (feed.on) color else Color(0xFF55606A), CircleShape))
-        Text(if (feed.on && feed.loaded) "$name $count" else if (feed.on) name else "$name off", color = shade, style = MaterialTheme.typography.labelLarge)
+    if (showSettings) {
+        SettingsScreen(
+            vm.settings,
+            onAlign = { showSettings = false; aligning = true },
+            onAbout = { showInfo = true },
+        ) { showSettings = false }
     }
+    if (showInfo) InfoDialog(vm) { showInfo = false }
 }
 
 @Composable
@@ -368,7 +343,7 @@ private fun InfoDialog(vm: ArViewModel, onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Shows aircraft within ${settings.planeRangeKm} km and ships within ${settings.shipRangeKm} km that are above the horizon${if (settings.tiny) "" else " and big enough to see with the naked eye"}. Buildings, hills and clouds can still hide them.")
-                Text("Markers off to one side? The compass is easily disturbed by metal and magnets. Tap Align and drag them into place.")
+                Text("Markers off to one side? The compass is easily disturbed by metal and magnets. Open Settings, tap Align compass and drag them into place.")
                 Text("Ships broadcast where they are going, but usually not where they came from. Not every aircraft or ship is received.")
                 Text("Not for navigation.")
                 Text("Data sources", style = MaterialTheme.typography.titleSmall)
