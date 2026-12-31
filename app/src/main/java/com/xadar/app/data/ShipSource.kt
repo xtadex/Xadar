@@ -10,9 +10,9 @@ data class ShipReport(val ships: List<Target>, val credits: Set<String>)
 
 /** Live AIS ships from Open Waters, which needs no key. */
 class ShipSource {
-    suspend fun fetch(lat: Double, lon: Double, observerHeight: Double): ShipReport {
+    suspend fun fetch(lat: Double, lon: Double, observerHeight: Double, range: Double = Kind.SHIP.maxDistance): ShipReport {
         // The extra kilometre covers the rounding.
-        val reach = min(Kind.SHIP.maxDistance, Geo.maxVisibleDistance(observerHeight, MAX_HEIGHT)) + 1_000
+        val reach = min(range, Geo.maxVisibleDistance(observerHeight, MAX_HEIGHT)) + 1_000
         val dLat = Math.toDegrees(reach / Geo.EARTH_RADIUS)
         val dLon = dLat / cos(Math.toRadians(lat)).coerceAtLeast(0.05)
         val box = listOf(

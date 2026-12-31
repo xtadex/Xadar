@@ -13,6 +13,15 @@ import kotlin.math.sin
  */
 enum class Kind(val maxDistance: Double) { PLANE(20_000.0), SHIP(15_000.0) }
 
+/** How far to look, in metres, and the smallest apparent size worth marking, in radians. */
+data class Limits(
+    val planeRange: Double = Kind.PLANE.maxDistance,
+    val shipRange: Double = Kind.SHIP.maxDistance,
+    val minAngle: Double = Visibility.MIN_ANGLE,
+) {
+    fun range(kind: Kind) = if (kind == Kind.PLANE) planeRange else shipRange
+}
+
 data class Route(val from: String?, val to: String?)
 
 /** One aircraft or ship as last reported. Times are System.currentTimeMillis(). */
@@ -84,7 +93,8 @@ object Visibility {
     private const val MOORED_MAX_AGE = 40 * 60_000L
 
     /** Places [t] as of [now], or returns null if it cannot be seen from [o]. */
-    fun sight(t: Target, o: Observer, now: Long): Sighting? {
+    fun sight(t: Target, o: Observer, now: Long, limits: Limits = Limits()): Sighting? {
+        val range = limits.range(t.kind)
         val age = max(0L, now - t.positionTime)
         val moving = t.speed > 0.5 && t.track != null
         val maxAge = when {
@@ -99,7 +109,7 @@ object Visibility {
         val (lat, lon) =
             if (moving) Geo.move(t.lat, t.lon, t.track, t.speed * seconds) else t.lat to t.lon
         val ground = Geo.groundDistance(o.lat, o.lon, lat, lon)
-        if (ground > t.kind.maxDistance) return null
+        if (ground > range) return null
 
         val hidden = Geo.hiddenHeight(ground, o.height)
         val aimHeight: Double
@@ -120,7 +130,7 @@ object Visibility {
         }
 
         val distance = Geo.slantDistance(ground, o.height, aimHeight)
-        if (distance > t.kind.maxDistance || t.size / max(distance, 1.0) < MIN_ANGLE) return null
+        if (distance > range || t.size / max(distance, 1.0) < limits.minAngle) return null
         return Sighting(
             target = t,
             distance = distance,

@@ -21,8 +21,11 @@ android {
         applicationId = "com.xadar.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // scripts/release.sh passes these from the tag (v1.2.3 -> 10203).
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1
+        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "1.0.0-dev"
+        // The public repository whose releases are offered as updates.
+        buildConfigField("String", "UPDATE_REPO", "\"xtadex/Xadar\"")
     }
 
     signingConfigs {

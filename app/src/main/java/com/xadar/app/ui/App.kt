@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box as LayoutBox
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +74,7 @@ import com.xadar.app.geo.CameraPose
 import com.xadar.app.geo.Geo
 import com.xadar.app.geo.Lens
 import com.xadar.app.geo.Vec3
+import com.xadar.app.update.UpdateBanner
 import kotlin.math.roundToInt
 
 private val Panel = Color(0xA60B1118)
@@ -154,6 +156,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     val scene by vm.scene.collectAsStateWithLifecycle()
     val reliable by vm.orientation.reliable.collectAsStateWithLifecycle()
     val offset by vm.headingOffset.collectAsStateWithLifecycle()
+    val settings by vm.settings.state.collectAsStateWithLifecycle()
 
     var lens by remember { mutableStateOf(Lens.TYPICAL) }
     var cameraFailed by remember { mutableStateOf(false) }
@@ -163,7 +166,9 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     var bottomBar by remember { mutableStateOf(0f) }
     var aligning by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var drawn by remember { mutableStateOf<List<Drawn>>(emptyList()) }
+    var stars by remember { mutableStateOf(SkyPicture.EMPTY) }
 
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -184,6 +189,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     }
 
     val painter = remember(density) { OverlayPainter(density.density, density.fontScale) }
+    val skyPainter = remember(density) { SkyPainter(density.density, density.fontScale) }
     val layout = remember { OverlayLayout() }
     LaunchedEffect(painter) {
         while (true) {
@@ -193,6 +199,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             val s = safe
             if (here == null || matrix == null || s == null || size == IntSize.Zero) {
                 if (drawn.isNotEmpty()) drawn = emptyList()
+                stars = SkyPicture.EMPTY
                 continue
             }
             val degrees = displayDegrees()
@@ -202,11 +209,14 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             // The sensor measures from magnetic north, so turn true bearings into that frame.
             val turn = here.declination + vm.headingOffset.value
             val now = System.currentTimeMillis()
+            val chosen = vm.settings.state.value
+            val focal = lens.focalPx(w.toDouble(), h.toDouble(), degrees)
+            stars = vm.sky.value?.let { SkyPicture.of(it, pose, turn, focal, w, h) } ?: SkyPicture.EMPTY
             val maxLabel = minOf(240 * density.density * density.fontScale.coerceAtMost(1.4f), w * 0.62f)
             val sights = vm.scene.value.shown
-                .mapNotNull { Visibility.sight(it, here.observer, now) }
+                .mapNotNull { Visibility.sight(it, here.observer, now, chosen.limits) }
                 .sortedBy { it.distance }
-            val texts = sights.map { painter.fit(Labels.lines(it, vm.route(it.target)), maxLabel) }
+            val texts = sights.map { painter.fit(Labels.lines(it, vm.route(it.target), chosen.units), maxLabel) }
             val items = sights.mapIndexed { i, it ->
                 OverlayItem(
                     id = it.target.id,
@@ -220,12 +230,12 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             }
             val marks = layout.place(
                 items, w, h, s,
-                lens.focalPx(w.toDouble(), h.toDouble(), degrees),
+                focal,
                 pose.toCamera(Vec3(0.0, 0.0, 1.0)),
                 density.density,
             ).associateBy { it.id }
             drawn = sights.mapIndexedNotNull { i, it ->
-                marks[it.target.id]?.let { m -> Drawn(m, it.target.kind, texts[i].first) }
+                marks[it.target.id]?.takeIf { m -> chosen.arrows || m is Mark.Circle }?.let { m -> Drawn(m, it.target.kind, texts[i].first) }
             }
         }
     }
@@ -244,7 +254,11 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
         }
         Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(drag)) {
             val now = drawn
-            drawIntoCanvas { painter.draw(it.nativeCanvas, now) }
+            val sky = stars
+            drawIntoCanvas {
+                skyPainter.draw(it.nativeCanvas, sky, settings)
+                painter.draw(it.nativeCanvas, now)
+            }
         }
 
         // Markers keep clear of the cutout, the status line and the buttons.
@@ -288,8 +302,10 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 } else if (fix == null) {
                     Button({ context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Turn on location") }
                 }
+                // Draws nothing unless there is a new version.
+                TimaTheme { UpdateBanner(Modifier.widthIn(max = 420.dp).padding(top = 8.dp)) }
             }
-            Row(
+            FlowRow(
                 Modifier.align(Alignment.BottomCenter).padding(8.dp)
                     .onGloballyPositioned {
                         val h = it.size.height + 12 * density.density
@@ -297,23 +313,32 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                             safe = safe?.let { s -> s.copy(bottom = s.bottom + bottomBar - h) }
                             bottomBar = h
                         }
-                    }
-                    .clip(RoundedCornerShape(24.dp)).background(Panel).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    },
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (aligning) {
-                    Text("Compass ${if (offset > 0) "+" else ""}${offset.roundToInt()}°", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
-                    TextButton({ vm.headingOffset.value = 0.0 }) { Text("Reset") }
-                    TextButton({ aligning = false }) { Text("Done") }
-                } else {
-                    FeedToggle("Planes", scene.planesVisible, planes, PlaneBlue) { vm.toggle(Kind.PLANE) }
-                    FeedToggle("Ships", scene.shipsVisible, ships, ShipRed) { vm.toggle(Kind.SHIP) }
-                    TextButton({ aligning = true }) { Text("Align") }
-                    TextButton({ showInfo = true }) { Text("About") }
+                if (!aligning) {
+                    SkyControls(settings.sky, { on -> vm.settings.update { it.copy(sky = on) } }) { showSettings = true }
+                }
+                Row(
+                    Modifier.clip(RoundedCornerShape(24.dp)).background(Panel).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (aligning) {
+                        Text("Compass ${if (offset > 0) "+" else ""}${offset.roundToInt()}°", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+                        TextButton({ vm.headingOffset.value = 0.0 }) { Text("Reset") }
+                        TextButton({ aligning = false }) { Text("Done") }
+                    } else {
+                        FeedToggle("Planes", scene.planesVisible, planes, PlaneBlue) { vm.toggle(Kind.PLANE) }
+                        FeedToggle("Ships", scene.shipsVisible, ships, ShipRed) { vm.toggle(Kind.SHIP) }
+                        TextButton({ aligning = true }) { Text("Align") }
+                        TextButton({ showInfo = true }) { Text("About") }
+                    }
                 }
             }
         }
     }
+    if (showSettings) SettingsScreen(vm.settings) { showSettings = false }
     if (showInfo) InfoDialog(vm) { showInfo = false }
 }
 
@@ -335,13 +360,14 @@ private fun FeedToggle(name: String, count: Int, feed: Feed, color: Color, onTog
 @Composable
 private fun InfoDialog(vm: ArViewModel, onClose: () -> Unit) {
     val credits by vm.credits.collectAsStateWithLifecycle()
+    val settings by vm.settings.state.collectAsStateWithLifecycle()
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClose) { Text("Close") } },
         title = { Text("About") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Shows aircraft within 20 km and ships within 15 km that are above the horizon and big enough to see with the naked eye. Buildings, hills and clouds can still hide them.")
+                Text("Shows aircraft within ${settings.planeRangeKm} km and ships within ${settings.shipRangeKm} km that are above the horizon${if (settings.tiny) "" else " and big enough to see with the naked eye"}. Buildings, hills and clouds can still hide them.")
                 Text("Markers off to one side? The compass is easily disturbed by metal and magnets. Tap Align and drag them into place.")
                 Text("Ships broadcast where they are going, but usually not where they came from. Not every aircraft or ship is received.")
                 Text("Not for navigation.")
