@@ -7,15 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.xadar.app.ui.App
-
-private val Sky = androidx.compose.ui.graphics.Color(0xFF9CC8FF)
-private val Ink = androidx.compose.ui.graphics.Color(0xFF06264A)
+import com.xadar.app.ui.TimaTheme
+import com.xadar.app.update.UpdateHost
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,7 +24,7 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Sky, onPrimary = Ink)) { App() }
+            TimaTheme { UpdateHost { App() } }
         }
     }
 }

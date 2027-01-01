@@ -9,6 +9,16 @@ import android.provider.Settings
 import android.view.Surface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -17,7 +27,9 @@ import androidx.compose.foundation.layout.Box as LayoutBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -39,11 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,6 +75,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.xadar.app.ArViewModel
 import com.xadar.app.data.Kind
 import com.xadar.app.data.Visibility
@@ -68,9 +83,6 @@ import com.xadar.app.geo.CameraPose
 import com.xadar.app.geo.Geo
 import com.xadar.app.geo.Lens
 import com.xadar.app.geo.Vec3
-import com.xadar.app.update.UpdateBanner
-
-private val Panel = Color(0xA60B1118)
 
 private val PERMISSIONS = arrayOf(
     Manifest.permission.CAMERA,
@@ -116,21 +128,41 @@ fun App() {
 
 @Composable
 private fun PermissionScreen(refused: Boolean, onClick: () -> Unit) {
-    LayoutBox(Modifier.fillMaxSize().background(Color(0xFF0E1A26)).safeDrawingPadding(), Alignment.Center) {
+    val radar = rememberLayerBackdrop()
+    LayoutBox(Modifier.fillMaxSize().background(Tima.stage), Alignment.Center) {
+        Radar(Modifier.fillMaxSize().behindGlass(radar))
         Column(
-            Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(32.dp),
+            Modifier.safeDrawingPadding().padding(20.dp).widthIn(max = 420.dp)
+                .glass(radar, RoundedCornerShape(36.dp), shade = 0.45f)
+                .verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("See what is flying and sailing around you", color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text("See what is flying and sailing around you", color = Tima.ink, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             Text(
                 "Xadar needs the camera to show the view, and your precise location to work out where each plane and ship is. " +
                     "Pictures stay on your phone. Only your position to about 1 km is sent, to look up traffic nearby.",
-                color = Color(0xFFC9D3DC), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+                color = Color(Tima.SILVER_2), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(24.dp))
-            Button(onClick) { Text(if (refused) "Open settings" else "Allow camera and location") }
+            Button(onClick, Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text(if (refused) "Open settings" else "Allow camera and location") }
         }
+    }
+}
+
+/** A turning radar screen. */
+@Composable
+private fun Radar(modifier: Modifier) {
+    val angle by rememberInfiniteTransition("radar").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(6_000, easing = LinearEasing)), label = "angle",
+    )
+    Canvas(modifier.background(Tima.stage)) {
+        val middle = Offset(size.width / 2, size.height / 2)
+        val reach = size.maxDimension * 0.6f
+        rotate(angle, middle) {
+            drawCircle(Brush.sweepGradient(0f to Color.Transparent, 0.7f to Color.Transparent, 1f to Tima.accent, center = middle), reach, middle)
+        }
+        for (i in 1..5) drawCircle(Tima.accentText, reach * i / 5, middle, alpha = 0.5f, style = Stroke(1.5.dp.toPx()))
     }
 }
 
@@ -182,7 +214,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     val painter = remember(density) { OverlayPainter(density.density, density.fontScale) }
     val skyPainter = remember(density) { SkyPainter(density.density, density.fontScale) }
     val layout = remember { OverlayLayout() }
-    val behind = rememberGraphicsLayer()
+    val behind = rememberLayerBackdrop()
     LaunchedEffect(painter) {
         while (true) {
             withFrameNanos { }
@@ -242,7 +274,7 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 vm.headingOffset.value = (next + 540) % 360 - 180
             }
         }
-        LayoutBox(Modifier.fillMaxSize().blurSource(behind)) {
+        LayoutBox(Modifier.fillMaxSize().behindGlass(behind)) {
             CameraView(onLens = { lens = it }, onError = { cameraFailed = true }, Modifier.fillMaxSize())
             Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(drag)) {
                 val now = drawn
@@ -290,16 +322,14 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 if (message != null) {
                     Text(
                         message, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.glass(behind, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
                     )
                 } else if (fix == null) {
                     Button({ context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Turn on location") }
                 }
-                // Draws nothing unless there is a new version.
-                TimaTheme { UpdateBanner(Modifier.widthIn(max = 420.dp).padding(top = 8.dp)) }
             }
             ControlBar(
-                source = behind,
+                backdrop = behind,
                 aligning = aligning,
                 offset = offset,
                 planes = planes, planeCount = scene.planesVisible,
@@ -311,9 +341,9 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 onSettings = { showSettings = true },
                 onResetAlign = { vm.headingOffset.value = 0.0 },
                 onDoneAlign = { aligning = false },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
                     .onGloballyPositioned {
-                        val h = it.size.height + 12 * density.density
+                        val h = it.size.height + 24 * density.density
                         if (h != bottomBar) {
                             safe = safe?.let { s -> s.copy(bottom = s.bottom + bottomBar - h) }
                             bottomBar = h
@@ -322,9 +352,13 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             )
         }
     }
-    if (showSettings) {
+    AnimatedVisibility(
+        showSettings,
+        enter = fadeIn() + slideInVertically { it / 6 },
+        exit = fadeOut() + slideOutVertically { it / 6 },
+    ) {
         SettingsScreen(
-            vm.settings,
+            vm.settings, behind,
             onAlign = { showSettings = false; aligning = true },
             onAbout = { showInfo = true },
         ) { showSettings = false }
@@ -346,6 +380,7 @@ private fun InfoDialog(vm: ArViewModel, onClose: () -> Unit) {
                 Text("Markers off to one side? The compass is easily disturbed by metal and magnets. Open Settings, tap Align compass and drag them into place.")
                 Text("Ships broadcast where they are going, but usually not where they came from. Not every aircraft or ship is received.")
                 Text("Not for navigation.")
+                Text("Liquid glass: Backdrop by Kyant (Apache License 2.0)")
                 Text("Data sources", style = MaterialTheme.typography.titleSmall)
                 Text("Aircraft: adsb.fi and adsb.lol contributors (ODbL)\nFlight routes: adsbdb.com")
                 Text("Ships: " + credits.ifEmpty { setOf("Open Waters AIS (https://openwaters.io/ais/)") }.joinToString("\n"))
