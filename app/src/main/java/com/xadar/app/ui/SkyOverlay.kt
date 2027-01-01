@@ -81,7 +81,14 @@ class SkyPainter(private val dp: Float, fontScale: Float) {
         setShadowLayer(3 * dp, 0f, 0f, Tima.ONYX)
     }
 
-    fun draw(canvas: Canvas, sky: SkyPicture, settings: Settings) {
+    fun draw(canvas: Canvas, sky: SkyPicture, settings: Settings, alpha: Float) {
+        if (alpha <= 0f) return
+        val whole = if (alpha < 1f) canvas.saveLayerAlpha(null, (alpha * 255).toInt()) else canvas.save()
+        draw(canvas, sky, settings)
+        canvas.restoreToCount(whole)
+    }
+
+    private fun draw(canvas: Canvas, sky: SkyPicture, settings: Settings) {
         for (l in sky.lines) canvas.drawLine(l.x1, l.y1, l.x2, l.y2, lineShade)
         for (l in sky.lines) canvas.drawLine(l.x1, l.y1, l.x2, l.y2, line)
         for (s in sky.stars) {
@@ -93,6 +100,23 @@ class SkyPainter(private val dp: Float, fontScale: Float) {
             if (s.name != null && s.mag <= NAMED) canvas.drawText(s.name, s.x + radius(s.mag) * dp + 5 * dp, s.y + 4 * dp, star)
         }
         if (settings.constellationNames) for (n in sky.names) canvas.drawText(n.text, n.x, n.y, figure)
+    }
+
+    /** What to look up for a tap at ([x], [y]): the closest named star or constellation name within [reach], or null. */
+    fun search(sky: SkyPicture, settings: Settings, x: Float, y: Float, reach: Float): String? {
+        fun off(left: Float, top: Float, right: Float, bottom: Float) =
+            hypot(x - x.coerceIn(left, right), y - y.coerceIn(top, bottom))
+        val stars = sky.stars.mapNotNull { s ->
+            val name = s.name ?: return@mapNotNull null
+            val written = settings.starNames && s.mag <= NAMED
+            val end = if (written) s.x + radius(s.mag) * dp + 5 * dp + star.measureText(name) else s.x
+            off(s.x, s.y, end, s.y) to Search.star(name)
+        }
+        val figures = if (!settings.constellationNames) emptyList() else sky.names.map { n ->
+            val half = figure.measureText(n.text) / 2
+            off(n.x - half, n.y - figure.textSize, n.x + half, n.y) to Search.constellation(n.text)
+        }
+        return (stars + figures).filter { it.first <= reach }.minByOrNull { it.first }?.second
     }
 
     companion object {

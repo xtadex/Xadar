@@ -1,9 +1,12 @@
 package com.xadar.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,8 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -100,8 +108,9 @@ fun SettingsScreen(store: SettingsStore, backdrop: Backdrop, onAlign: () -> Unit
                         style = Label,
                     )
                 }
+                val scroll = rememberScrollState()
                 Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                    Modifier.softEdges(scroll).verticalScroll(scroll).padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Card("Planes and ships") {
@@ -149,6 +158,19 @@ fun SettingsScreen(store: SettingsStore, backdrop: Backdrop, onAlign: () -> Unit
     }
 }
 
+/** Lets the content melt away at the top and bottom where there is more to scroll to. */
+private fun Modifier.softEdges(scroll: ScrollState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val deep = 28.dp.toPx()
+        val above = minOf(scroll.value.toFloat(), deep)
+        val below = minOf((scroll.maxValue - scroll.value).toFloat(), deep)
+        if (above > 0f) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, above), blendMode = BlendMode.DstIn)
+        if (below > 0f) {
+            drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - below, size.height), blendMode = BlendMode.DstIn)
+        }
+    }
+
 private fun range(km: Int, units: Units) =
     if (units == Units.METRIC) "$km km" else String.format(Locale.getDefault(), "%.1f mi", km / 1.609344)
 
@@ -166,7 +188,8 @@ private fun Card(title: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun ToggleRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
-    val slide by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "knob")
+    val slide by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 380f), label = "knob")
+    val track by animateColorAsState(if (on) Tima.accent else Tima.track, tween(260), label = "track")
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -176,7 +199,7 @@ internal fun ToggleRow(title: String, note: String?, on: Boolean, onChange: (Boo
             Text(title, style = Label)
             if (note != null) Text(note, style = Small)
         }
-        LayoutBox(Modifier.size(48.dp, 28.dp).background(if (on) Tima.accent else Tima.track, CircleShape)) {
+        LayoutBox(Modifier.size(48.dp, 28.dp).background(track, CircleShape)) {
             LayoutBox(Modifier.offset(x = 3.dp + 20.dp * slide, y = 3.dp).size(22.dp).background(Tima.ink, CircleShape))
         }
     }

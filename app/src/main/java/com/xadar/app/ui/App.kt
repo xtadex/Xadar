@@ -9,9 +9,17 @@ import android.provider.Settings
 import android.view.Surface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -19,9 +27,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box as LayoutBox
 import androidx.compose.foundation.layout.Column
@@ -45,8 +55,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -83,6 +95,9 @@ import com.xadar.app.geo.CameraPose
 import com.xadar.app.geo.Geo
 import com.xadar.app.geo.Lens
 import com.xadar.app.geo.Vec3
+import com.xadar.app.sky.SkyView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val PERMISSIONS = arrayOf(
     Manifest.permission.CAMERA,
@@ -111,10 +126,8 @@ fun App() {
         onPauseOrDispose { }
     }
 
-    if (granted) {
-        ArScreen()
-    } else {
-        PermissionScreen(refused) {
+    Crossfade(granted, animationSpec = tween(600), label = "screen") { ready ->
+        if (ready) ArScreen() else PermissionScreen(refused) {
             if (refused) {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
@@ -192,6 +205,12 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     var showSettings by remember { mutableStateOf(false) }
     var drawn by remember { mutableStateOf<List<Drawn>>(emptyList()) }
     var stars by remember { mutableStateOf(SkyPicture.EMPTY) }
+    var skyAlpha by remember { mutableFloatStateOf(0f) }
+    var picture by remember { mutableStateOf(false) }
+    val veil by animateFloatAsState(if (picture) 0f else 1f, tween(900), label = "veil")
+    val scope = rememberCoroutineScope()
+    val ripple = remember { Animatable(1f) }
+    var rippleAt by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -216,13 +235,19 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
     val layout = remember { OverlayLayout() }
     val behind = rememberLayerBackdrop()
     LaunchedEffect(painter) {
+        val fader = MarkFader()
+        var lastSky: SkyView? = null
+        var before = 0L
         while (true) {
-            withFrameNanos { }
+            val frame = withFrameNanos { it }
+            // After a pause there is nothing to catch up with.
+            val seconds = if (before == 0L) 0f else ((frame - before) / 1e9f).coerceIn(0f, 0.1f)
+            before = frame
             val here = vm.fix.value
             val matrix = vm.orientation.frame()
             val s = safe
             if (here == null || matrix == null || s == null || size == IntSize.Zero) {
-                if (drawn.isNotEmpty()) drawn = emptyList()
+                if (drawn.isNotEmpty()) drawn = fader.step(emptyList(), seconds)
                 stars = SkyPicture.EMPTY
                 continue
             }
@@ -235,7 +260,11 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             val now = System.currentTimeMillis()
             val chosen = vm.settings.state.value
             val focal = lens.focalPx(w.toDouble(), h.toDouble(), degrees)
-            stars = vm.sky.value?.let { SkyPicture.of(it, pose, turn, focal, w, h) } ?: SkyPicture.EMPTY
+            // Switched off, the stars stay until they have faded.
+            val sky = vm.sky.value
+            skyAlpha = (skyAlpha + (if (sky != null) seconds else -seconds) / 0.6f).coerceIn(0f, 1f)
+            lastSky = sky ?: lastSky.takeIf { skyAlpha > 0f }
+            stars = lastSky?.let { SkyPicture.of(it, pose, turn, focal, w, h) } ?: SkyPicture.EMPTY
             val maxLabel = minOf(240 * density.density * density.fontScale.coerceAtMost(1.4f), w * 0.62f)
             val sights = vm.scene.value.shown
                 .mapNotNull { Visibility.sight(it, here.observer, now, chosen.limits) }
@@ -258,14 +287,27 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 pose.toCamera(Vec3(0.0, 0.0, 1.0)),
                 density.density,
             ).associateBy { it.id }
-            drawn = sights.mapIndexedNotNull { i, it ->
-                marks[it.target.id]?.takeIf { m -> chosen.arrows || m is Mark.Circle }?.let { m -> Drawn(m, it.target.kind, texts[i].first) }
+            val marked = sights.mapIndexedNotNull { i, it ->
+                marks[it.target.id]?.takeIf { m -> chosen.arrows || m is Mark.Circle }?.let { m -> Drawn(m, it.target.kind, texts[i].first, Search.words(it.target)) }
             }
+            drawn = fader.step(marked, seconds)
         }
     }
 
     LayoutBox(Modifier.fillMaxSize().background(Color.Black)) {
-        val drag = if (!aligning) Modifier else Modifier.pointerInput(Unit) {
+        val touch = if (!aligning) Modifier.pointerInput(skyPainter) {
+            detectTapGestures { at ->
+                val reach = 24.dp.toPx()
+                val words = Search.marker(drawn, at.x, at.y, reach)?.search
+                    ?: if (vm.sky.value == null) null else skyPainter.search(stars, vm.settings.state.value, at.x, at.y, reach)
+                if (words != null && !ripple.isRunning) scope.launch {
+                    rippleAt = at
+                    launch { delay(220); Search.open(context, words) }
+                    ripple.snapTo(0f)
+                    ripple.animateTo(1f, tween(520, easing = LinearOutSlowInEasing))
+                }
+            }
+        } else Modifier.pointerInput(Unit) {
             detectHorizontalDragGestures { change, dx ->
                 change.consume()
                 val f = lens.focalPx(size.width.toDouble(), size.height.toDouble(), displayDegrees())
@@ -275,13 +317,20 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
             }
         }
         LayoutBox(Modifier.fillMaxSize().behindGlass(behind)) {
-            CameraView(onLens = { lens = it }, onError = { cameraFailed = true }, Modifier.fillMaxSize())
-            Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(drag)) {
+            CameraView(onLens = { lens = it }, onPicture = { picture = it }, onError = { cameraFailed = true }, Modifier.fillMaxSize())
+            Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }.then(touch)) {
                 val now = drawn
                 val sky = stars
+                // The picture comes up out of the dark.
+                if (veil > 0f) drawRect(Color.Black, alpha = veil)
                 drawIntoCanvas {
-                    skyPainter.draw(it.nativeCanvas, sky, settings)
+                    skyPainter.draw(it.nativeCanvas, sky, settings, skyAlpha)
                     painter.draw(it.nativeCanvas, now)
+                }
+                val t = ripple.value
+                if (t < 1f) {
+                    drawCircle(Tima.ink, 44.dp.toPx() * t, rippleAt, alpha = 0.22f * (1 - t))
+                    drawCircle(Tima.ink, 44.dp.toPx() * t, rippleAt, alpha = 0.8f * (1 - t), style = Stroke(2.dp.toPx()))
                 }
             }
         }
@@ -319,16 +368,35 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                     (planes.on || ships.on) && scene.shown.isEmpty() -> "Nothing in sight right now"
                     else -> null
                 }
-                if (message != null) {
-                    Text(
-                        message, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                        modifier = Modifier.glass(behind, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
-                    )
-                } else if (fix == null) {
+                // Keeps the last words while they fade out.
+                var said by remember { mutableStateOf("") }
+                if (message != null) said = message
+                AnimatedVisibility(
+                    message != null,
+                    enter = fadeIn(tween(350)) + slideInVertically(tween(450)) { -it / 2 },
+                    exit = fadeOut(tween(300)) + slideOutVertically(tween(400)) { -it / 2 },
+                ) {
+                    AnimatedContent(
+                        said,
+                        Modifier.glass(behind, RoundedCornerShape(20.dp)),
+                        transitionSpec = { fadeIn(tween(300, 120)) togetherWith fadeOut(tween(180)) using SizeTransform { _, _ -> tween(350) } },
+                        contentAlignment = Alignment.Center, label = "message",
+                    ) {
+                        Text(
+                            it, color = Color.White, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+                if (message == null && fix == null) {
                     Button({ context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Turn on location") }
                 }
             }
-            ControlBar(
+            val arrived = remember { MutableTransitionState(false) }.apply { targetState = true }
+            AnimatedVisibility(
+                arrived, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(600, 250)) + slideInVertically(tween(750, 250, FastOutSlowInEasing)) { it / 2 },
+            ) { ControlBar(
                 backdrop = behind,
                 aligning = aligning,
                 offset = offset,
@@ -341,21 +409,21 @@ private fun ArScreen(vm: ArViewModel = viewModel()) {
                 onSettings = { showSettings = true },
                 onResetAlign = { vm.headingOffset.value = 0.0 },
                 onDoneAlign = { aligning = false },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 26.dp)
                     .onGloballyPositioned {
-                        val h = it.size.height + 24 * density.density
+                        val h = it.size.height + 34 * density.density
                         if (h != bottomBar) {
                             safe = safe?.let { s -> s.copy(bottom = s.bottom + bottomBar - h) }
                             bottomBar = h
                         }
                     },
-            )
+            ) }
         }
     }
     AnimatedVisibility(
         showSettings,
-        enter = fadeIn() + slideInVertically { it / 6 },
-        exit = fadeOut() + slideOutVertically { it / 6 },
+        enter = fadeIn(tween(320)) + slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 14 },
+        exit = fadeOut(tween(260)) + slideOutVertically(tween(320, easing = FastOutSlowInEasing)) { it / 14 },
     ) {
         SettingsScreen(
             vm.settings, behind,
@@ -377,6 +445,7 @@ private fun InfoDialog(vm: ArViewModel, onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Shows aircraft within ${settings.planeRangeKm} km and ships within ${settings.shipRangeKm} km that are above the horizon${if (settings.tiny) "" else " and big enough to see with the naked eye"}. Buildings, hills and clouds can still hide them.")
+                Text("Tap a plane, ship, star or constellation name to search for it in your browser.")
                 Text("Markers off to one side? The compass is easily disturbed by metal and magnets. Open Settings, tap Align compass and drag them into place.")
                 Text("Ships broadcast where they are going, but usually not where they came from. Not every aircraft or ship is received.")
                 Text("Not for navigation.")

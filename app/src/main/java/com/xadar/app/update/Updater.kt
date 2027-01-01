@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.StringRes
@@ -90,6 +91,20 @@ class Updater private constructor(private val context: Context) {
                 Log.w(TAG, "check failed", e)
             }
         }
+    }
+
+    private var leftBriefly = 0L
+
+    /** The app itself opens another one, such as the browser; coming back soon is not a new opening. */
+    fun leavingBriefly() {
+        leftBriefly = SystemClock.elapsedRealtime()
+    }
+
+    /** True once after [leavingBriefly], if that was less than ten minutes ago. */
+    fun isBackSoon(): Boolean {
+        val left = leftBriefly
+        leftBriefly = 0L
+        return left != 0L && SystemClock.elapsedRealtime() - left < 10 * 60_000L
     }
 
     fun check() {

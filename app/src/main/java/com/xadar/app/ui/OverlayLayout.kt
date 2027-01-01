@@ -32,13 +32,15 @@ class OverlayItem(
 
 sealed interface Mark {
     val id: String
+    val x: Float
+    val y: Float
     /** Null when there was no free room for the text. */
     val label: Box?
 
     data class Circle(
         override val id: String,
-        val x: Float,
-        val y: Float,
+        override val x: Float,
+        override val y: Float,
         val radius: Float,
         override val label: Box?,
     ) : Mark
@@ -46,8 +48,8 @@ sealed interface Mark {
     /** ([dx], [dy]) is the unit direction the arrow points, y down. */
     data class Arrow(
         override val id: String,
-        val x: Float,
-        val y: Float,
+        override val x: Float,
+        override val y: Float,
         val dx: Float,
         val dy: Float,
         override val label: Box?,

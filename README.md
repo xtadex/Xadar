@@ -7,6 +7,7 @@ Android app that marks the planes and ships around you on the live camera pictur
 - An arrow at the edge of the screen shows which way to turn for anything out of view.
 - Each marker has the type, route and distance, plus altitude for planes.
 - **Stars** draws the stars and all 88 constellations above the horizon, placed the same way as planes.
+- Tapping a plane, ship, star or constellation name searches for it on Google in the default browser.
 - Settings: ranges, number of markers, arrows, units, what the star view shows, and updates.
 
 ## Build

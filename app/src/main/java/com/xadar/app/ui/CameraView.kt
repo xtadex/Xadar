@@ -11,18 +11,20 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xadar.app.geo.Lens
 import kotlinx.coroutines.CancellationException
 
-/** Live picture from the rear camera, filling the space it is given. */
+/** Live picture from the rear camera, filling the space it is given. [onPicture] tells whether there is one. */
 @Composable
-fun CameraView(onLens: (Lens) -> Unit, onError: () -> Unit, modifier: Modifier = Modifier) {
+fun CameraView(onLens: (Lens) -> Unit, onPicture: (Boolean) -> Unit, onError: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember {
@@ -33,6 +35,11 @@ fun CameraView(onLens: (Lens) -> Unit, onError: () -> Unit, modifier: Modifier =
         }
     }
     AndroidView({ view }, modifier)
+    DisposableEffect(owner) {
+        val observer = Observer<PreviewView.StreamState> { onPicture(it == PreviewView.StreamState.STREAMING) }
+        view.previewStreamState.observe(owner, observer)
+        onDispose { view.previewStreamState.removeObserver(observer) }
+    }
     LaunchedEffect(owner) {
         try {
             val provider = ProcessCameraProvider.awaitInstance(context)

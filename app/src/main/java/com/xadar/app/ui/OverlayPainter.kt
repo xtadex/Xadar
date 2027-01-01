@@ -8,7 +8,16 @@ import android.text.TextPaint
 import android.text.TextUtils
 import com.xadar.app.data.Kind
 
-class Drawn(val mark: Mark, val kind: Kind, val lines: List<String>)
+/** [search] is what to look up when it is tapped; not while it is [leaving] the picture. */
+class Drawn(
+    val mark: Mark,
+    val kind: Kind,
+    val lines: List<String>,
+    val search: String,
+    val alpha: Float = 1f,
+    val labelAlpha: Float = 1f,
+    val leaving: Boolean = false,
+)
 
 /** Draws circles, arrows and their texts. Everything is outlined so it reads on sky or sea. */
 class OverlayPainter(private val dp: Float, fontScale: Float) {
@@ -33,8 +42,8 @@ class OverlayPainter(private val dp: Float, fontScale: Float) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
 
-    private val padX = 8 * dp
-    private val padY = 5 * dp
+    private val padX = 10 * dp
+    private val padY = 6 * dp
     private val lineHeight = body.fontSpacing
     private val titleHeight = title.fontSpacing
 
@@ -59,17 +68,24 @@ class OverlayPainter(private val dp: Float, fontScale: Float) {
         for (d in items.asReversed()) text(canvas, d)
     }
 
+    private fun Paint.fade(full: Int, by: Float) {
+        alpha = (full * by).toInt()
+    }
+
     private fun shape(canvas: Canvas, d: Drawn) {
         val color = colorOf(d.kind)
+        // Between a marker without and one with text.
+        val strong = if (d.mark.label == null) 0f else d.labelAlpha
+        halo.fade(0x99, d.alpha)
         when (val m = d.mark) {
             is Mark.Circle -> {
                 // Circles without room for text step back, so the described ones stand out.
-                val stroke = if (m.label == null) 1.5f * dp else 3 * dp
+                val stroke = (1.5f + 1.5f * strong) * dp
                 halo.strokeWidth = stroke + 2.5f * dp
                 canvas.drawCircle(m.x, m.y, m.radius, halo)
                 ring.strokeWidth = stroke
                 ring.color = color
-                ring.alpha = if (m.label == null) 0x99 else 0xFF
+                ring.fade(0x99 + (0x66 * strong).toInt(), d.alpha)
                 canvas.drawCircle(m.x, m.y, m.radius, ring)
             }
             is Mark.Arrow -> {
@@ -82,11 +98,10 @@ class OverlayPainter(private val dp: Float, fontScale: Float) {
                 path.lineTo(m.x - m.dx * a * 0.35f, m.y - m.dy * a * 0.35f)
                 path.lineTo(m.x - m.dx * a * 0.8f - px * a * 0.8f, m.y - m.dy * a * 0.8f - py * a * 0.8f)
                 path.close()
-                val alpha = if (m.label == null) 0x8C else 0xFF
                 halo.strokeWidth = 3 * dp
                 canvas.drawPath(path, halo)
                 fill.color = color
-                fill.alpha = alpha
+                fill.fade(0x8C + (0x73 * strong).toInt(), d.alpha)
                 canvas.drawPath(path, fill)
             }
         }
@@ -103,19 +118,25 @@ class OverlayPainter(private val dp: Float, fontScale: Float) {
         val sx = m.x + (x - m.x) / gap * m.radius
         val sy = m.y + (y - m.y) / gap * m.radius
         halo.strokeWidth = 3.5f * dp
+        halo.fade(0x99, d.labelAlpha)
         canvas.drawLine(sx, sy, x, y, halo)
         ring.strokeWidth = 1.5f * dp
         ring.color = colorOf(d.kind)
+        ring.fade(0xFF, d.labelAlpha)
         canvas.drawLine(sx, sy, x, y, ring)
     }
 
     private fun text(canvas: Canvas, d: Drawn) {
         val b = d.mark.label ?: return
-        val r = 6 * dp
+        val r = 10 * dp
+        panel.fade(0xC4, d.labelAlpha)
+        title.fade(0xFF, d.labelAlpha)
+        body.fade(0xFF, d.labelAlpha)
         canvas.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, panel)
         if (d.mark is Mark.Circle) {
             fill.color = colorOf(d.kind)
-            canvas.drawRoundRect(b.left, b.top, b.left + 3 * dp, b.bottom, 1.5f * dp, 1.5f * dp, fill)
+            fill.fade(0xFF, d.labelAlpha)
+            canvas.drawRoundRect(b.left + 3 * dp, b.top + 7 * dp, b.left + 5.5f * dp, b.bottom - 7 * dp, 1.25f * dp, 1.25f * dp, fill)
         }
         var y = b.top + padY
         d.lines.forEachIndexed { i, s ->

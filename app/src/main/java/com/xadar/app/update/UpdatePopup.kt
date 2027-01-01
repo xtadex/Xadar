@@ -90,8 +90,10 @@ fun UpdateHost(content: @Composable () -> Unit) {
     var dismissed by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (updater.autoCheck.value) dismissed = false
-        updater.checkOnOpen()
+        if (!updater.isBackSoon()) {
+            if (updater.autoCheck.value) dismissed = false
+            updater.checkOnOpen()
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updater.resumeAfterPermission() }
     // A check by hand and a failed download are worth showing even after "Later".
@@ -108,7 +110,7 @@ fun UpdateHost(content: @Composable () -> Unit) {
         val covered = showing.currentState || showing.targetState
         // Screen readers must not wander into the app under the popup.
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.behindGlass(app).clearAndSetSemantics { } else Modifier)) { content() }
-        AnimatedVisibility(showing, enter = fadeIn(tween(120)), exit = fadeOut(tween(220))) {
+        AnimatedVisibility(showing, enter = fadeIn(tween(120)), exit = fadeOut(tween(380))) {
             Popup(shown, updater, app) { dismissed = true }
         }
     }

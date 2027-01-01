@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -90,8 +91,9 @@ fun ControlBar(
             ) { align ->
                 Row(
                     // Scrolls only where very large text does not fit.
-                    Modifier.horizontalScroll(rememberScrollState()).padding(5.dp).heightIn(min = 54.dp),
+                    Modifier.horizontalScroll(rememberScrollState()).padding(8.dp).heightIn(min = 54.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (align) {
                         Text("Compass ${if (offset > 0) "+" else ""}${offset.roundToInt()}°", Modifier.padding(horizontal = 16.dp), style = Words)
@@ -112,7 +114,7 @@ fun ControlBar(
         ) {
             val own = rememberLiquidPress()
             LayoutBox(
-                Modifier.padding(start = 10.dp).size(64.dp).glass(backdrop, CircleShape, layer = own.layer).then(own.touch)
+                Modifier.padding(start = 12.dp).size(70.dp).glass(backdrop, CircleShape, layer = own.layer).then(own.touch)
                     .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onSettings),
                 Alignment.Center,
             ) { Icon(painterResource(R.drawable.ic_settings), "Settings", Modifier.size(24.dp), tint = Tima.ink) }
@@ -123,9 +125,9 @@ fun ControlBar(
 /** On: a drop of light behind a coloured icon. Off: neither, so it does not rely on colour alone. */
 @Composable
 private fun Toggle(name: String, @DrawableRes icon: Int, color: Color, count: Int?, on: Boolean, onToggle: () -> Unit) {
-    val drop by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 380f), label = "drop")
-    val tint by animateColorAsState(if (on) color else Tima.ink.copy(alpha = 0.75f), label = "tint")
-    val ink by animateColorAsState(if (on) Tima.ink else Tima.ink.copy(alpha = 0.75f), label = "ink")
+    val drop by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 260f), label = "drop")
+    val tint by animateColorAsState(if (on) color else Tima.ink.copy(alpha = 0.75f), tween(300), label = "tint")
+    val ink by animateColorAsState(if (on) Tima.ink else Tima.ink.copy(alpha = 0.75f), tween(300), label = "ink")
     Column(
         Modifier.clip(CircleShape)
             .drawBehind {
@@ -137,12 +139,16 @@ private fun Toggle(name: String, @DrawableRes icon: Int, color: Color, count: In
                 }
             }
             .toggleable(on, interactionSource = null, indication = null, role = Role.Switch) { onToggle() }
-            .widthIn(min = 78.dp).heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+            .widthIn(min = 75.dp).heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Icon(painterResource(icon), null, Modifier.size(22.dp), tint = tint)
-        Text(if (on && count != null) "$name $count" else name, style = Caption, color = ink, maxLines = 1)
+        AnimatedContent(
+            if (on && count != null) "$name $count" else name,
+            transitionSpec = { fadeIn(tween(260, 60)) togetherWith fadeOut(tween(200)) using SizeTransform(clip = false) },
+            contentAlignment = Alignment.Center, label = "count",
+        ) { Text(it, style = Caption, color = ink, maxLines = 1) }
     }
 }
 
