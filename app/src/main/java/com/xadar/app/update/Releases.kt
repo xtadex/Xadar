@@ -50,6 +50,21 @@ object Releases {
         return null
     }
 
+    /**
+     * The release that github.com/{owner}/{repo}/releases/latest forwards to, given that address; null if
+     * there is none. Its APK has the name scripts/release.sh gives it. Notes and size stay unknown.
+     */
+    fun fromPage(address: String?, repo: String): ReleaseInfo? {
+        val start = "https://github.com/$repo/releases/tag/"
+        if (address == null || !address.startsWith(start)) return null
+        val tag = address.removePrefix(start)
+        if (!Regex("""v\d+\.\d+\.\d+""").matches(tag)) return null
+        return ReleaseInfo(
+            tag = tag, versionName = tag.removePrefix("v"), versionCode = versionCodeFor(tag) ?: return null, notes = "",
+            apkUrl = "https://github.com/$repo/releases/download/$tag/Xadar-$tag.apk", apkSize = 0,
+        )
+    }
+
     /** Release notes are Markdown; drop the emphasis and heading marks for plain display. */
     fun plainText(markdown: String): String = markdown
         .replace(Regex("""\*\*|__|`"""), "")

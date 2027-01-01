@@ -20,7 +20,9 @@
     <string name="update_permission">Android needs your permission for %1$s to install its own updates. Turn on \"Allow from this source\", then come back.</string>
     <string name="update_allow">Allow installs</string>
     <string name="update_retry">Try again</string>
-    <string name="update_check_failed">Could not check for updates. Check your internet connection.</string>
+    <string name="update_check_failed">Could not check for updates: %1$s</string>
+    <string name="update_no_connection">GitHub cannot be reached. Check your internet connection.</string>
+    <string name="update_slow">GitHub takes too long to answer. Try again in a moment.</string>
     <string name="update_failed">Update failed: %1$s</string>
     <string name="update_install_failed">Install failed: %1$s</string>
     <string name="update_signature_conflict">Android refused the update: it is signed differently from the installed app. Save anything you need, uninstall the app and install the new version.</string>

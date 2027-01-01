@@ -43,6 +43,17 @@ class ReleasesTest {
         assertNull(Releases.parseLatest("{}"))
     }
 
+    @Test fun readsTheReleaseFromTheWebsite() {
+        val r = Releases.fromPage("https://github.com/o/r/releases/tag/v1.3.0", "o/r")!!
+        assertEquals(10300, r.versionCode)
+        assertEquals("https://github.com/o/r/releases/download/v1.3.0/Xadar-v1.3.0.apk", r.apkUrl)
+        // Without any release it forwards to the empty list.
+        assertNull(Releases.fromPage("https://github.com/o/r/releases", "o/r"))
+        assertNull(Releases.fromPage("https://example.com/o/r/releases/tag/v1.3.0", "o/r"))
+        assertNull(Releases.fromPage("https://github.com/o/r/releases/tag/v1.3.0/../x", "o/r"))
+        assertNull(Releases.fromPage(null, "o/r"))
+    }
+
     @Test fun releaseNotesLoseMarkdownMarks() =
         assertEquals("Full Changelog: https://x/y\nFixes", Releases.plainText("**Full Changelog**: https://x/y\n## Fixes"))
 

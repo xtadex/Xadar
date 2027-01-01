@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -118,13 +121,13 @@ class Updater private constructor(private val context: Context) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "check failed", e)
-                UpdateState.Failed(R.string.update_check_failed)
+                UpdateState.Failed(R.string.update_check_failed, reason(e))
             }
         }
     }
 
     private suspend fun find(): UpdateState {
-        val release = Releases.parseLatest(withContext(Dispatchers.IO) { latestReleaseJson() })
+        val release = withContext(Dispatchers.IO) { latest() }
         return when {
             release == null -> UpdateState.UpToDate(null)
             Releases.isNewer(release, BuildConfig.VERSION_CODE) -> UpdateState.Available(release)
@@ -143,7 +146,7 @@ class Updater private constructor(private val context: Context) {
             _state.value = UpdateState.Downloading(release, 0f)
             try {
                 withContext(Dispatchers.IO) {
-                    val apk = download(release)
+                    val apk = persistently { download(release) }
                     _state.value = UpdateState.Installing(release)
                     install(apk)
                 }
@@ -151,7 +154,7 @@ class Updater private constructor(private val context: Context) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
-                _state.value = UpdateState.Failed(R.string.update_failed, e.message ?: e.javaClass.simpleName, release)
+                _state.value = UpdateState.Failed(R.string.update_failed, reason(e), release)
             }
         }
     }
@@ -240,6 +243,51 @@ class Updater private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * GitHub's API answers only 60 times an hour per internet address, and mobile networks share one
+     * between many phones. The website has no such limit, so it is asked when the API refuses.
+     */
+    private suspend fun latest(): ReleaseInfo? = try {
+        Releases.parseLatest(latestReleaseJson())
+    } catch (e: IOException) {
+        Log.w(TAG, "API did not answer, asking the website", e)
+        persistently { Releases.fromPage(latestPageTarget(), BuildConfig.UPDATE_REPO) }
+    }
+
+    /** Where the website forwards "latest" to. */
+    private fun latestPageTarget(): String? {
+        val conn = Http.open(LATEST_PAGE)
+        try {
+            conn.instanceFollowRedirects = false
+            return when (val code = conn.responseCode) {
+                HttpURLConnection.HTTP_MOVED_PERM, HttpURLConnection.HTTP_MOVED_TEMP -> conn.getHeaderField("Location")
+                HttpURLConnection.HTTP_NOT_FOUND -> null
+                else -> throw IOException("GitHub answered HTTP $code")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Tries three times, as mobile connections drop now and then. */
+    private suspend fun <T> persistently(attempt: suspend () -> T): T {
+        repeat(2) { i ->
+            try {
+                return attempt()
+            } catch (e: IOException) {
+                Log.w(TAG, "trying again", e)
+                delay(1_500L * (i + 1))
+            }
+        }
+        return attempt()
+    }
+
+    private fun reason(e: Exception): String = when (e) {
+        is UnknownHostException -> context.getString(R.string.update_no_connection)
+        is SocketTimeoutException -> context.getString(R.string.update_slow)
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
     private fun latestReleaseJson(): String {
         val conn = Http.open(LATEST_URL)
         try {
@@ -257,6 +305,7 @@ class Updater private constructor(private val context: Context) {
     companion object {
         private const val TAG = "Updater"
         private const val KEY_AUTO = "auto_check"
+        private const val LATEST_PAGE = "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest"
         private const val LATEST_URL = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
 
         @Volatile private var instance: Updater? = null
