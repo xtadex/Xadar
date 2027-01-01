@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xadar.app.BuildConfig
 import com.xadar.app.R
@@ -47,17 +44,6 @@ import com.xadar.app.ui.ToggleRow
 // Every colour, shape and text style here comes from MaterialTheme, so the update screens
 // look like the rest of the app, in its light and its dark theme.
 
-/**
- * For the app's first screen: checks once a day and draws nothing at all unless there is a new
- * version, a download in progress or a failed update.
- */
-@Composable
-fun UpdateBanner(modifier: Modifier = Modifier) {
-    val updater = Updater.get(LocalContext.current)
-    LaunchedEffect(updater) { updater.checkIfDue() }
-    UpdateCard(showOutcome = false, modifier = modifier)
-}
-
 /** For the settings screen: the automatic check switch, "Check for updates", and its result. */
 @Composable
 fun UpdateSettings(modifier: Modifier = Modifier) {
@@ -66,17 +52,16 @@ fun UpdateSettings(modifier: Modifier = Modifier) {
     Column(modifier) {
         ToggleRow(stringResource(R.string.update_auto), stringResource(R.string.update_auto_sub), auto, updater::setAutoCheck)
         ActionRow(stringResource(R.string.update_check), stringResource(R.string.update_installed, BuildConfig.VERSION_NAME), updater::check)
-        UpdateCard(showOutcome = true, modifier = Modifier.padding(top = 8.dp))
+        UpdateCard(modifier = Modifier.padding(top = 8.dp))
     }
 }
 
-/** The updater's state as a card. [showOutcome] also shows "checking" and "up to date". */
+/** The updater's state as a card. */
 @Composable
-fun UpdateCard(showOutcome: Boolean, modifier: Modifier = Modifier) {
+private fun UpdateCard(modifier: Modifier = Modifier) {
     val updater = Updater.get(LocalContext.current)
     val state by updater.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updater.resumeAfterPermission() }
-    val visible = state !is UpdateState.Idle && (showOutcome || state.isActionable)
+    val visible = state !is UpdateState.Idle
     // Keep drawing the last state while the card fades out.
     var shown by remember { mutableStateOf(state) }
     if (visible) shown = state
@@ -97,7 +82,7 @@ fun UpdateCard(showOutcome: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun UpdateCardContent(state: UpdateState, updater: Updater) {
+internal fun UpdateCardContent(state: UpdateState, updater: Updater) {
     val context = LocalContext.current
     when (state) {
         UpdateState.Idle -> Unit

@@ -58,6 +58,7 @@ class Updater private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
     private var job: Job? = null
+    private var opening: Job? = null
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -71,24 +72,33 @@ class Updater private constructor(private val context: Context) {
         prefs.edit().putBoolean(KEY_AUTO, on).apply()
     }
 
-    /** The start-up check: at most one answer from GitHub a day, and only if switched on. */
-    fun checkIfDue() {
-        val since = System.currentTimeMillis() - prefs.getLong(KEY_LAST, 0L)
-        if (_autoCheck.value && since !in 0 until DAY_MS) check()
+    /**
+     * The check each time the app is opened, if switched on. It works in the background: an update
+     * already found stays on offer meanwhile, and being offline is not reported.
+     */
+    fun checkOnOpen() {
+        val before = _state.value
+        if (!_autoCheck.value || job?.isActive == true || opening?.isActive == true) return
+        if (before.isActionable && before !is UpdateState.Available) return
+        opening = scope.launch {
+            try {
+                // Unless the user has started something else by now.
+                _state.compareAndSet(before, find())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "check failed", e)
+            }
+        }
     }
 
     fun check() {
         if (job?.isActive == true) return
+        opening?.cancel()
         job = scope.launch {
             _state.value = UpdateState.Checking
             _state.value = try {
-                val release = Releases.parseLatest(withContext(Dispatchers.IO) { latestReleaseJson() })
-                prefs.edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
-                when {
-                    release == null -> UpdateState.UpToDate(null)
-                    Releases.isNewer(release, BuildConfig.VERSION_CODE) -> UpdateState.Available(release)
-                    else -> UpdateState.UpToDate(release.tag)
-                }
+                find()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -98,8 +108,18 @@ class Updater private constructor(private val context: Context) {
         }
     }
 
+    private suspend fun find(): UpdateState {
+        val release = Releases.parseLatest(withContext(Dispatchers.IO) { latestReleaseJson() })
+        return when {
+            release == null -> UpdateState.UpToDate(null)
+            Releases.isNewer(release, BuildConfig.VERSION_CODE) -> UpdateState.Available(release)
+            else -> UpdateState.UpToDate(release.tag)
+        }
+    }
+
     fun downloadAndInstall(release: ReleaseInfo) {
         if (job?.isActive == true) return
+        opening?.cancel()
         if (!canInstall()) {
             _state.value = UpdateState.NeedsInstallPermission(release)
             return
@@ -222,8 +242,6 @@ class Updater private constructor(private val context: Context) {
     companion object {
         private const val TAG = "Updater"
         private const val KEY_AUTO = "auto_check"
-        private const val KEY_LAST = "last_check"
-        private const val DAY_MS = 24 * 60 * 60 * 1000L
         private const val LATEST_URL = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
 
         @Volatile private var instance: Updater? = null

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box as LayoutBox
@@ -41,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.Backdrop
 import com.xadar.app.R
 import com.xadar.app.settings.Settings
 import com.xadar.app.settings.SettingsStore
@@ -60,16 +64,23 @@ import com.xadar.app.update.UpdateSettings
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Panels on the glass: they let a little of the picture through and catch light on the rim. */
+private val Panel = Tima.tray.copy(alpha = 0.6f)
+private val Rim = Tima.ink.copy(alpha = 0.1f)
+
 private val Head = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Tima.ink)
 private val Label = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Tima.ink)
 private val Small = TextStyle(fontSize = 12.sp, color = Tima.text, lineHeight = 16.sp)
 private val Number = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Tima.ink, fontFeatureSettings = "tnum")
 
 @Composable
-fun SettingsScreen(store: SettingsStore, onAlign: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit) = TimaTheme {
+fun SettingsScreen(store: SettingsStore, backdrop: Backdrop, onAlign: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit) = TimaTheme {
     BackHandler(onBack = onClose)
     val s by store.state.collectAsStateWithLifecycle()
-    Surface(Modifier.fillMaxSize(), color = Tima.stage) {
+    Surface(
+        Modifier.fillMaxSize().glass(backdrop, RectangleShape, shade = 0.72f, blur = 28.dp, edge = false, solid = 1f),
+        color = Color.Transparent, contentColor = Tima.ink,
+    ) {
         LayoutBox(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 560.dp).fillMaxHeight()) {
                 Row(
@@ -84,7 +95,7 @@ fun SettingsScreen(store: SettingsStore, onAlign: () -> Unit, onAbout: () -> Uni
                     )
                     Text(
                         "Reset",
-                        Modifier.clip(CircleShape).background(Tima.tray).clickable(role = Role.Button) { store.update { Settings() } }
+                        Modifier.clip(CircleShape).background(Panel).border(1.dp, Rim, CircleShape).clickable(role = Role.Button) { store.update { Settings() } }
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         style = Label,
                     )
@@ -147,7 +158,7 @@ private fun IntRange.floats() = first.toFloat()..last.toFloat()
 
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Tima.tray).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Panel).border(1.dp, Rim, RoundedCornerShape(26.dp)).padding(16.dp)) {
         Text(title, Modifier.semantics { heading() }, style = Head)
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
@@ -237,7 +248,7 @@ private fun Segments(names: List<String>, selected: Int, onSelect: (Int) -> Unit
 @Composable
 private fun RoundButton(icon: Int, name: String, onClick: () -> Unit) {
     LayoutBox(
-        Modifier.size(48.dp).clip(CircleShape).background(Tima.tray).clickable(role = Role.Button, onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(Panel).border(1.dp, Rim, CircleShape).clickable(role = Role.Button, onClick = onClick),
         Alignment.Center,
     ) { Icon(painterResource(icon), name, Modifier.size(22.dp), tint = Tima.ink) }
 }

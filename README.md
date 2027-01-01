@@ -22,7 +22,8 @@ For a release, commit and push to `main`, then:
     bash scripts/release.sh v1.1.0 notes.md
 
 This tests, builds and signs the app with the key named in `keystore.properties`, then publishes it as a
-GitHub release. Installed copies look for a newer release once a day and offer it. The version comes from
+GitHub release. Installed copies look for a newer release every time they are opened and announce it over the whole
+screen until it is installed. Pre-releases are not offered. The version comes from
 the tag. Commit the `scripts/release-cert.sha256` the first release creates. Neither the key nor
 `keystore.properties` is in git, so back both up: without them, no update can be installed over the app.
 
@@ -58,3 +59,5 @@ their markers sit too low. At most 25 planes and 25 ships are drawn, the largest
 - `settings/`: what the user can change
 - `update/`: in-app updates from GitHub releases
 - `ui/`: camera picture, marker placement and drawing; new screens use the TimaUI colours in `ui/Tima.kt`
+  and the liquid glass in `ui/Glass.kt`, made with [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)
+  (Apache License 2.0). Blur needs Android 12 and bent edges Android 13; older phones get solid panels.

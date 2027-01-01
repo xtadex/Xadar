@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="update_auto">Check automatically</string>
-    <string name="update_auto_sub">Look for a new version when the app starts, once a day</string>
+    <string name="update_auto_sub">Look for a new version every time the app is opened</string>
     <string name="update_check">Check for updates</string>
     <string name="update_installed">Installed: %1$s</string>
     <string name="update_checking">Checking…</string>
@@ -9,6 +9,10 @@
     <string name="update_latest">You have the latest version (%1$s).</string>
     <string name="update_new_version">New version %1$s</string>
     <string name="update_download_size">Download %1$s</string>
+    <string name="update_headline">NEW VERSION!</string>
+    <string name="update_from_to">%1$s → %2$s</string>
+    <string name="update_later">Later</string>
+    <string name="update_hide">Hide</string>
     <string name="update_now">Update now</string>
     <string name="update_downloading">Downloading %1$s…</string>
     <string name="update_progress">%1$d%% of %2$s</string>
