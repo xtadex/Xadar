@@ -46,6 +46,20 @@ apk=$(find "$MODULE/build/outputs/apk/release" -name '*.apk' | head -1)
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null | sed 's/\\:/:/g; s/\\\\/\//g' | tr -d '\r')}}"
 tool() { ls "$sdk"/build-tools/*/"$1" "$sdk"/build-tools/*/"$1".bat "$sdk"/build-tools/*/"$1".exe 2>/dev/null | sort -V | tail -1; }
 
+# 1.1.0-test was signed with a debug key. The lineage proves to Android that the release key took
+# over from it, so copies of that build update directly. Needs Android 9; older ones must reinstall.
+LINEAGE="scripts/signing-lineage"
+if [ -f "$LINEAGE" ]; then
+  prop() { sed -n "s/^$1=//p" keystore.properties | tr -d '\r'; }
+  old="$(dirname "$(prop storeFile)")/old-test.jks"
+  [ -f "$old" ] || die "$old is missing: restore it from the backup of the signing folder"
+  STORE_PASS=$(prop storePassword) KEY_PASS=$(prop keyPassword) "$(tool apksigner)" sign \
+    --lineage "$LINEAGE" --rotation-min-sdk-version 28 \
+    --ks "$old" --ks-key-alias androiddebugkey --ks-pass pass:android \
+    --next-signer --ks "$(prop storeFile)" --ks-key-alias "$(prop keyAlias)" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
+    "$apk"
+fi
+
 # A wrong versionCode would offer the same update for ever.
 "$(tool aapt2)" dump badging "$apk" | tr -d '\r' | grep "^package:" | grep -q "versionCode='$code'" ||
   die "the APK does not have versionCode $code: read VERSION_CODE in $MODULE/build.gradle(.kts)"

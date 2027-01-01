@@ -26,6 +26,8 @@ GitHub release. Installed copies look for a newer release every time they are op
 screen until it is installed. Pre-releases are not offered. The version comes from
 the tag. Commit the `scripts/release-cert.sha256` the first release creates. Neither the key nor
 `keystore.properties` is in git, so back both up: without them, no update can be installed over the app.
+`scripts/signing-lineage` lets copies of the 1.1.0 test build, signed with another key, update directly on
+Android 9 and newer. It needs `old-test.jks` next to the release key, so back that up as well.
 
 ## Data
 
